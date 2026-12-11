@@ -10,16 +10,16 @@ My server sits alone on my desk, security issues are coming in but updates are h
 
 # Setup
 
-Like every lazy person I run **Debian** on my server, and I'm indeed very satisfied with it and myself as well. As for most things (that matter (at least in the eyes of the _Debian Technical Committee_)), there is a package to update a server automatically. It takes an installation and a service start.
+Like every lazy person I run **Debian** on my server, and I'm indeed very satisfied with it and myself as well. As for most things (that matter (at least in the eyes of the _Debian Technical Committee_)), there is a package to update a server automatically. It takes an installation, the periodic APT timers invoke it.
 
 ```shell
 sudo apt install unattended-upgrades
-systemctl status unattended-upgrades
+systemctl enable unattended-upgrades
 ```
 
 Of course that is not all it takes, we need to configure it. We need to allow the automatic **updates**, which will fetch the updated package information and set up the automatic **upgrade**, which will upgrade said packages.
 
-The following configuration yields one update and one upgrade per day, very nice.
+The following configuration yields one update and one upgrade per day, very nice. The exact run times are determined by the systemd timers and may be randomized.
 
 ```shell
 cat /etc/apt/apt.conf.d/20auto-upgrades
@@ -33,7 +33,7 @@ For configuring the upgrade itself, it is advisable to copy the config file to a
 cp /etc/apt/apt.conf.d/50unattended-upgrades /etc/apt/apt.conf.d/51unattended-upgrades-local
 ```
 
-There are two important parts that I want to highlight. The first is the sources we want to automatically upgrade from: I prioritize **security upgrades** and upgrading **docker** from a **third-party repository**. In the example, `distro_codename` stands for the release name of the Debian distro, for example `trixie`.
+There are two important parts that I want to highlight. The first is the sources we want to automatically upgrade from: I prioritize **security upgrades** and upgrading **docker** from a **third-party repository**. In the example, `distro_codename` stands for the release name of the Debian distro, for example `trixie`. The Docker rule matches packages whose repository has the `Docker` origin, it is not restricted to a package named `docker`.
 
 ```shell
 Unattended-Upgrade::Origins-Pattern {
@@ -45,19 +45,15 @@ Unattended-Upgrade::Origins-Pattern {
 Unattended-Upgrade::Automatic-Reboot "false";
 ```
 
-The other thing I set up is disabling **automatic reboot**. It is a physical machine with an **encrypted disk** so it needs manual intervention, we will address this problem later. Other than that, letting a VPS reboot would be acceptable for my use case.
+The other thing I disabled **automatic reboot**. It is a physical machine with an **encrypted disk** so it needs manual intervention, we will address this problem later. Other than that, letting a VPS reboot would be acceptable for my use case.
 
 To apply the changes, have you tried to turn it off and on again?
-
-```shell
-sudo systemctl daemon-reload
-```
 
 ## Big Brother Mode
 
 Testing and monitoring must not be neglected!
 
-We can initiate a **dry run** to check out the output, without changing the state of the machine. Also, without the `--dry-run` flag, we can run it manually. Both very, very useful.
+We can initiate a **dry run** to check out the output, without installing packages. `apt update` does change the local package-list state. Also, without the `--dry-run` flag, we can run it manually. Both very, very useful.
 
 ```shell
 sudo apt update
@@ -70,7 +66,7 @@ We can check the service schedules: when the next runs are and when the last one
 systemctl list-timers 'apt-daily*'
 ```
 
-`apt-daily.timer` runs `apt update`, and `apt-daily-upgrade.timer` runs `unattended-upgrades`.
+`apt-daily.timer` runs `apt update`, and `apt-daily-upgrade.timer` runs the APT periodic upgrade script, which invokes `unattended-upgrade` when configured and due.
 
 And we can check the output of the scheduled runs as well.
 
@@ -85,7 +81,7 @@ Or `unattended-upgrades`' own logs:
 /var/log/unattended-upgrades/unattended-upgrades-dpkg.log
 ```
 
-Ooor every installed package in the `apt` history:
+Ooor the package transactions recorded in APT's history (subject to log rotation):
 
 ```shell
 grep -A4 'unattended-upgrade' /var/log/apt/history.log
@@ -93,13 +89,14 @@ grep -A4 'unattended-upgrade' /var/log/apt/history.log
 
 ## Reboot Scandal
 
-So it is time to address the reboot situation. After some experimentation, for the time being I landed on using **soft-reboot**. It avoids the encryption block but restarts the processes. The only real downside is that it does not load the new **kernel**. I've tried to set up **kexec** for loading the new kernel into memory, but I will need more time with that tool, so far the processes did not start after the new kernel got loaded.
+So it is time to address the reboot situation. After some experimentation, for the time being I landed on using **soft-reboot**. It avoids the encryption block but restarts the processes. The important downside is that it does not load the new **kernel** or reset kernel state. I've tried to set up **kexec** for loading the new kernel into memory, but I will need more time with that tool, so far the processes did not start after the new kernel got loaded.
 
 ```shell
 sudo ln -sf /usr/lib/systemd/system/soft-reboot.target /etc/systemd/system/reboot.target
+sudo systemctl daemon-reload
 ```
 
-For the most convenient solution, I made **soft-reboot** the default `reboot.target` and switched on `Unattended-Upgrade::Automatic-Reboot` for `unattended-upgrades`.
+For the most convenient solution, I made **soft-reboot** the default `reboot.target` and switched on `Unattended-Upgrade::Automatic-Reboot` for `unattended-upgrades`. This changes every normal `systemctl reboot` on the machine, not just reboots requested by `unattended-upgrades`.
 
 ```shell
 Unattended-Upgrade::Automatic-Reboot "true";
@@ -107,6 +104,6 @@ Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
 Unattended-Upgrade::Automatic-Reboot-Time "03:00";
 ```
 
-The effect of this setup may need some explanation. The `unattended-upgrades` package will only reboot if it is needed because of a package: the **apt** package manager will put a file, `/var/run/reboot-required`, to signal this. Also, the reboot will happen even if someone is logged in, and it is timed to 3 am.
+The effect of this setup may need some explanation. The `unattended-upgrades` package will only reboot if it is needed because of a package: a package will put a file, `/run/reboot-required`, to signal this. Also, the reboot will happen even if someone is logged in, and it is timed to 3 am.
 
-And also my reboot will happen now.
+And also I'll reboot meself now.
