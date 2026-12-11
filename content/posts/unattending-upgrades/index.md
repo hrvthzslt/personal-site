@@ -89,7 +89,12 @@ grep -A4 'unattended-upgrade' /var/log/apt/history.log
 
 ## Reboot Scandal
 
-So it is time to address the reboot situation. After some experimentation, for the time being I landed on using **soft-reboot**. It avoids the encryption block but restarts the processes. The important downside is that it does not load the new **kernel** or reset kernel state. I've tried to set up **kexec** for loading the new kernel into memory, but I will need more time with that tool, so far the processes did not start after the new kernel got loaded.
+So it is time to address the reboot situation. After some experimentation, for the time being I landed on using **soft-reboot**. It avoids the encryption block but still restarts the processes. That is not a problem for me, and the server is my possession which is only an inanimate object without feelings or reason.
+
+![You are an inanimate object](inanimate-object.png)
+
+The important downside is that it does not load the new **kernel** or reset kernel state. I've tried to set up **kexec** for loading the new kernel into memory, but I will need more time with that tool, so far the processes did not start after the new kernel got loaded.
+
 
 ```shell
 sudo ln -sf /usr/lib/systemd/system/soft-reboot.target /etc/systemd/system/reboot.target
